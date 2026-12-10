@@ -121,6 +121,24 @@ end
     nd = nodal_dofs(dh)
     @test sum(r[nd[3, 1:4]]) ≈ 40.0 && sum(r[nd[3, 5:8]]) ≈ -40.0
     @test abs(sum(r[nd[1, :]])) + abs(sum(r[nd[2, :]])) < 1.0e-12
+    # contact thickness: with offset 0.05 the plate (0.01 behind the mid-surface) is 0.06 in
+    pair = ContactPair(dh, [5, 6, 7, 8], shell_surface(grid, [1]); kn = 1000.0, margin = 0.5, offset = 0.05)
+    contact_residual!(zeros(ndofs(dh)), pair, u)
+    @test all(contact_gaps(pair) .≈ -0.06)
+    @test contact_resultant(pair) ≈ Vec(0.0, 0.0, 4 * 1000.0 * 0.06)
+    r0 = zeros(ndofs(dh)); Kc = contact_residual_and_tangent!(r0, pair, u)
+    @test tangent_error(pair, u .+ 1.0e-4 .* sin.(1:ndofs(dh)); h = 1.0e-7) < 1.0e-6
+    # the plate 0.03 in front of the mid-surface still touches (gap -0.02)
+    up = copy(u); up[nd[3, 5:8]] .= 0.04
+    contact_residual!(zeros(ndofs(dh)), pair, up)
+    @test all(contact_gaps(pair) .≈ -0.02)
+    # smoothed penalty: quadratic below the smoothing length, linear (shifted) above, consistent tangent
+    for (sm, fexp) in ((0.1, 1000.0 * 0.06^2 / 0.2), (0.02, 1000.0 * (0.06 - 0.01)))
+        ps = ContactPair(dh, [5, 6, 7, 8], shell_surface(grid, [1]); kn = 1000.0, margin = 0.5, offset = 0.05, smoothing = sm)
+        contact_residual!(zeros(ndofs(dh)), ps, u)
+        @test contact_resultant(ps) ≈ Vec(0.0, 0.0, 4 * fexp)
+        @test tangent_error(ps, u .+ 1.0e-4 .* sin.(1:ndofs(dh)); h = 1.0e-7) < 1.0e-6
+    end
     # contact side flipped: the plate is now on the open side
     pair = ContactPair(dh, [5, 6, 7, 8], shell_surface(grid, [1]; flip = true); kn = 1000.0, margin = 0.5)
     contact_residual!(zeros(ndofs(dh)), pair, u)

@@ -178,23 +178,29 @@ Project slave point `xs` onto facet `x` and return the gap and contact normal.
   edge, unless the edge is a free edge of the surface, in which case the facet is
   rejected (`code = -1`).
 
+`offset` is the contact thickness: the surface is taken `offset` in front of the facet
+(for shells, the sum of the half thicknesses of the two sheets), so the gap is the distance
+along the normal minus `offset`.
+
 `code` is 1 for contact (gap ≤ 0; a zero gap is closed, so bodies that start out
 touching are coupled), 0 for an open gap, -1 for rejected.
 """
-@inline function project(xs::Vec{dim, T}, x::NTuple{N, Vec{dim, T}}, free::NTuple{N, Bool}, edge_extension) where {dim, T, N}
+@inline function project(xs::Vec{dim, T}, x::NTuple{N, Vec{dim, T}}, free::NTuple{N, Bool}, edge_extension, offset = 0.0) where {dim, T, N}
     ξ = closest_point(xs, x)
     xc = interpolate(x, ξ)
     nf = facet_normal(x, ξ)
     d = xs - xc
-    gn = d ⋅ nf
-    dt = d - gn * nf
+    gn0 = d ⋅ nf
+    dt = d - gn0 * nf
+    gn = gn0 - offset
     off = _val(dt ⋅ dt) > (edge_extension * _val(facet_size(x)))^2
     if !off
         return (code = _val(gn) <= 0 ? 1 : 0, ξ = ξ, g = gn, n = nf, xc = xc, dist = abs(gn))
     end
     dist = norm(d)
-    if _val(gn) > 0
-        return (code = 0, ξ = ξ, g = dist, n = d / dist, xc = xc, dist = dist)
+    if _val(gn0) > 0
+        # in front of the surface, beyond the facet: rounded edge of radius `offset`
+        return (code = _val(dist) <= offset ? 1 : 0, ξ = ξ, g = dist - offset, n = d / dist, xc = xc, dist = dist)
     elseif on_free_edge(ξ, free)
         return (code = -1, ξ = ξ, g = -dist, n = -d / dist, xc = xc, dist = dist)
     else

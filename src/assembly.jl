@@ -34,7 +34,7 @@ function _evaluate!(r, c::ContactPair{dim, ContactSurface{N}}, u::AbstractVector
         xs = _position(c, u, node)
         best = 0; bestdist = Inf; bestg = Inf; bestξ = zero(Vec{dim - 1, Float64})
         for f in c.candidates[i]
-            p = project(xs, _facet_positions(c, u, m.facets[f]), m.free[f], c.edge_extension)
+            p = project(xs, _facet_positions(c, u, m.facets[f]), m.free[f], c.edge_extension, c.offset)
             (p.code == -1 || p.g < -c.max_penetration) && continue
             if p.dist < bestdist
                 best = f; bestdist = p.dist; bestg = p.g; bestξ = p.ξ
@@ -55,7 +55,7 @@ function _evaluate!(r, c::ContactPair{dim, ContactSurface{N}}, u::AbstractVector
         xf = _facet_positions(c, u, m.facets[f])
         xk = _facet_positions(c, u, m.facets[fk])
         kn, kt, μ, free, ext = c.kn[f] * c.weight[i], c.kt[f] * c.weight[i], c.μ, m.free[f], c.edge_extension
-        res = nts(xs, xf, xk, ξk, hasstick, kn, kt, μ, free, ext)
+        res = nts(xs, xf, xk, ξk, hasstick, kn, kt, μ, free, ext, c.offset, c.smoothing)
         # friction history
         if res.status == SLIP
             s.trial_facet[i] = f
@@ -82,7 +82,8 @@ function _evaluate!(r, c::ContactPair{dim, ContactSurface{N}}, u::AbstractVector
         if trip !== nothing
             nodes = (node, m.facets[f]..., m.facets[fk]...)
             x = SVector{M, Float64}(ntuple(k -> (xs, xf..., xk...)[(k - 1) ÷ dim + 1][(k - 1) % dim + 1], Val(M)))
-            J = ForwardDiff.jacobian(y -> nts_nodal_forces(y, Val(dim), Val(N), ξk, hasstick, kn, kt, μ, free, ext), x)
+            off = c.offset; sm = c.smoothing
+            J = ForwardDiff.jacobian(y -> nts_nodal_forces(y, Val(dim), Val(N), ξk, hasstick, kn, kt, μ, free, ext, off, sm), x)
             for b in 1:M
                 jd = c.dofs[(b - 1) % dim + 1, nodes[(b - 1) ÷ dim + 1]]
                 for a in 1:(dim * (1 + N))
@@ -110,7 +111,7 @@ function _evaluate!(r, c::ContactPair{dim, <:AbstractRigidSurface}, u::AbstractV
         xs = _position(c, u, node)
         hasstick = s.stick_facet[i] != 0
         xstick = m.x0 + s.stick_x[i]
-        res = ntr(xs, m, xstick, hasstick, kn, kt, μ)
+        res = ntr(xs, m, xstick, hasstick, kn, kt, μ, c.offset)
         if !res.active || res.g < -c.max_penetration
             s.trial_facet[i] = res.active ? 0 : 1      # open: track the projection
             s.trial_x[i] = res.xstick - m.x0
@@ -128,7 +129,7 @@ function _evaluate!(r, c::ContactPair{dim, <:AbstractRigidSurface}, u::AbstractV
         if trip !== nothing
             x = SVector{dim, Float64}(Tuple(xs))
             J = ForwardDiff.jacobian(x) do y
-                F = ntr(Vec{dim}(Tuple(y)), m, xstick, hasstick, kn, kt, μ).F
+                F = ntr(Vec{dim}(Tuple(y)), m, xstick, hasstick, kn, kt, μ, c.offset).F
                 SVector{dim}(Tuple(F))
             end
             for b in 1:dim, a in 1:dim

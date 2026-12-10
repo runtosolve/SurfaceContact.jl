@@ -16,8 +16,8 @@ function update_candidates!(c::ContactPair{dim, <:ContactSurface}, u::AbstractVe
     h = 0.0
     for (i, f) in enumerate(facets)
         x = _facet_positions(c, u, f)
-        lo[i] = ntuple(d -> minimum(p -> _val(p[d]), x) - c.margin, Val(dim))
-        hi[i] = ntuple(d -> maximum(p -> _val(p[d]), x) + c.margin, Val(dim))
+        lo[i] = ntuple(d -> minimum(p -> _val(p[d]), x) - c.margin - c.offset, Val(dim))
+        hi[i] = ntuple(d -> maximum(p -> _val(p[d]), x) + c.margin + c.offset, Val(dim))
         h = max(h, maximum(hi[i] .- lo[i]))
     end
     key(p) = ntuple(d -> floor(Int, p[d] / h), Val(dim))

@@ -79,6 +79,11 @@ Keyword arguments
   `margin` of the facet's bounding box. Default: half the mean master facet size.
 * `max_penetration`: penetrations deeper than this are ignored (default `margin`;
   `Inf` for rigid masters).
+* `offset = 0.0`: contact thickness. The master surface is taken this far in front of its
+  facets; for shell mid-surfaces use the sum of the two half thicknesses.
+* `smoothing = 0.0`: penetration over which the normal force grows quadratically before the
+  linear penalty takes over (deformable masters). A small value (a fraction of the expected
+  penetration) removes the open/closed chatter of Newton iterations.
 * `edge_extension = 0.01`: master facets at a free surface edge are extended by this
   fraction of their size.
 * `search_every = 1`: redo the global (bucket) search every this many evaluations.
@@ -98,6 +103,8 @@ mutable struct ContactPair{dim, M, dm}
     margin::Float64
     max_penetration::Float64
     edge_extension::Float64
+    offset::Float64
+    smoothing::Float64
     search_every::Int
     evaluations::Int
     candidates::Vector{Vector{Int}}
@@ -119,7 +126,7 @@ end
 function ContactPair(
         dh::DofHandler, slave, master;
         kn, kt = kn, μ::Real = 0.0, area_weighted::Bool = false, field::Symbol = :u,
-        margin = nothing, max_penetration = nothing, edge_extension::Real = 0.01, search_every::Int = 1,
+        margin = nothing, max_penetration = nothing, edge_extension::Real = 0.01, offset::Real = 0.0, smoothing::Real = 0.0, search_every::Int = 1,
     )
     grid = dh.grid
     dim = Ferrite.getspatialdim(grid)
@@ -147,7 +154,7 @@ function ContactPair(
     end
     return ContactPair{dim, typeof(master), dim - 1}(
         slaves, master, X, dofs, _per_facet(kn, nf, "kn"), _per_facet(kt, nf, "kt"), weight, Float64(μ),
-        Float64(margin), Float64(max_penetration), Float64(edge_extension), search_every, 0,
+        Float64(margin), Float64(max_penetration), Float64(edge_extension), Float64(offset), Float64(smoothing), search_every, 0,
         [Int[] for _ in slaves], ContactState{dim, dim - 1}(length(slaves))
     )
 end

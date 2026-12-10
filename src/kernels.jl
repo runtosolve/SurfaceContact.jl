@@ -50,12 +50,13 @@ Forces on a slave node in contact with a deformable facet.
 that carries the stick point, `ξk` its parametric coordinates on that facet.
 """
 @inline function nts(xs::Vec{dim, T}, xf::NTuple{N, Vec{dim, T}}, xk::NTuple{N, Vec{dim, T}}, ξk,
-        hasstick::Bool, kn, kt, μ, free, edge_extension) where {dim, T, N}
-    p = project(xs, xf, free, edge_extension)
+        hasstick::Bool, kn, kt, μ, free, edge_extension, offset = 0.0, smoothing = 0.0) where {dim, T, N}
+    p = project(xs, xf, free, edge_extension, offset)
     if p.code != 1
         return (active = false, F = zero(xs), ξ = p.ξ, g = p.g, n = p.n, fn = zero(T), ft = zero(xs), status = OPEN, xstick = p.xc)
     end
-    fn = -kn * p.g
+    # optional C1 transition: quadratic over the first `smoothing` of penetration, then linear
+    fn = (smoothing > 0 && _val(p.g) > -smoothing) ? kn * p.g * p.g / (2 * smoothing) : -kn * (p.g + smoothing / 2)
     xstick = hasstick ? interpolate(xk, ξk) : p.xc
     ft, status, xnew = _friction(xs, p.n, p.xc, fn, xstick, hasstick, kt, μ)
     return (active = true, F = fn * p.n + ft, ξ = p.ξ, g = p.g, n = p.n, fn = fn, ft = ft, status = status, xstick = xnew)
@@ -63,11 +64,11 @@ end
 
 # Nodal force vector [slave; facet nodes; stick-facet nodes] as a function of the stacked
 # nodal positions, for automatic differentiation (consistent tangent).
-@inline function nts_nodal_forces(x::SVector{M, T}, ::Val{dim}, ::Val{N}, ξk, hasstick, kn, kt, μ, free, edge_extension) where {M, T, dim, N}
+@inline function nts_nodal_forces(x::SVector{M, T}, ::Val{dim}, ::Val{N}, ξk, hasstick, kn, kt, μ, free, edge_extension, offset = 0.0, smoothing = 0.0) where {M, T, dim, N}
     xs = Vec{dim, T}(d -> x[d])
     xf = ntuple(a -> Vec{dim, T}(d -> x[a * dim + d]), Val(N))
     xk = ntuple(a -> Vec{dim, T}(d -> x[(N + a) * dim + d]), Val(N))
-    r = nts(xs, xf, xk, ξk, hasstick, kn, kt, μ, free, edge_extension)
+    r = nts(xs, xf, xk, ξk, hasstick, kn, kt, μ, free, edge_extension, offset, smoothing)
     Nv = shape_values(xf, r.ξ)
     return SVector{M, T}(
         ntuple(Val(M)) do i
@@ -79,8 +80,9 @@ end
 end
 
 "Forces on a slave node in contact with a rigid surface. `xstick` is the stick point."
-@inline function ntr(xs::Vec{dim, T}, surface::AbstractRigidSurface{dim}, xstick, hasstick::Bool, kn, kt, μ) where {dim, T}
+@inline function ntr(xs::Vec{dim, T}, surface::AbstractRigidSurface{dim}, xstick, hasstick::Bool, kn, kt, μ, offset = 0.0) where {dim, T}
     g, n = gap_normal(surface, xs)
+    g -= offset
     xc = xs - g * n
     if _val(g) > 0
         return (active = false, F = zero(xs), g = g, n = n, fn = zero(T), ft = zero(xs), status = OPEN, xstick = xc)

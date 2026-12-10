@@ -1,6 +1,6 @@
 name = "SurfaceContact"
 uuid = "470091f4-0941-439e-9fa9-9a229264d11e"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Cris Moen <cris.moen@runtosolve.com>"]
 
 [deps]
